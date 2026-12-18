@@ -17,3 +17,8 @@ output "logging_config_id" {
   description = "The ARN of the WAFv2 Web ACL logging configuration."
   value       = one(aws_wafv2_web_acl_logging_configuration.default[*].id)
 }
+
+output "ip_set_arns" {
+  description = "ARNs of the IP sets this module manages, by the key `rule_json` placeholders use."
+  value       = local.rule_json_ip_set_arns
+}
