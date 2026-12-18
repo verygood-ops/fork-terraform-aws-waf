@@ -128,6 +128,10 @@ resource "aws_wafv2_web_acl" "default" {
   token_domains = var.token_domains
   tags          = module.this.tags
 
+  # When set, every typed rule block below is empty and this list is the whole rule set.
+  # The provider does not detect drift on rule_json.
+  rule_json = local.rule_json
+
   default_action {
     dynamic "allow" {
       for_each = var.default_action == "allow" ? [true] : []
@@ -164,7 +168,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.byte_match_statement_rules
+    for_each = var.rule_json == null ? local.byte_match_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -319,7 +323,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.geo_allowlist_statement_rules
+    for_each = var.rule_json == null ? local.geo_allowlist_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -389,7 +393,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.geo_match_statement_rules
+    for_each = var.rule_json == null ? local.geo_match_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -478,7 +482,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.ip_set_reference_statement_rules
+    for_each = var.rule_json == null ? local.ip_set_reference_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -568,7 +572,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.managed_rule_group_statement_rules
+    for_each = var.rule_json == null ? local.managed_rule_group_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -1044,7 +1048,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.rate_based_statement_rules
+    for_each = var.rule_json == null ? local.rate_based_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -1320,7 +1324,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.regex_pattern_set_reference_statement_rules
+    for_each = var.rule_json == null ? local.regex_pattern_set_reference_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -1446,7 +1450,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.regex_match_statement_rules
+    for_each = var.rule_json == null ? local.regex_match_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -1580,7 +1584,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.rule_group_reference_statement_rules
+    for_each = var.rule_json == null ? local.rule_group_reference_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -1729,7 +1733,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.size_constraint_statement_rules
+    for_each = var.rule_json == null ? local.size_constraint_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -1881,7 +1885,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.sqli_match_statement_rules
+    for_each = var.rule_json == null ? local.sqli_match_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -2010,7 +2014,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.xss_match_statement_rules
+    for_each = var.rule_json == null ? local.xss_match_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -2139,7 +2143,7 @@ resource "aws_wafv2_web_acl" "default" {
   }
 
   dynamic "rule" {
-    for_each = local.nested_rule_group_statement_rules
+    for_each = var.rule_json == null ? local.nested_rule_group_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -2279,7 +2283,7 @@ resource "aws_wafv2_web_acl" "default" {
 
   # Composite AND(regex_match Host, <NOT geo_match | label_match>) rules.
   dynamic "rule" {
-    for_each = local.and_match_statement_rules
+    for_each = var.rule_json == null ? local.and_match_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -2402,7 +2406,7 @@ resource "aws_wafv2_web_acl" "default" {
   # a non-match, so not() => true). Catches host-less / IP-literal vulnerability scanners
   # that never carry a real hostname, so they evade every host-scoped rule.
   dynamic "rule" {
-    for_each = local.not_host_match_statement_rules
+    for_each = var.rule_json == null ? local.not_host_match_statement_rules : {}
 
     content {
       name     = rule.value.name
@@ -2457,6 +2461,17 @@ resource "aws_wafv2_web_acl" "default" {
           sampled_requests_enabled   = lookup(visibility_config.value, "sampled_requests_enabled", true)
         }
       }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.rule_json == null || length(regexall("\\{\\{ip_set:", local.rule_json)) == 0
+      error_message = "rule_json references an IP set key this module does not manage. Valid keys: the IP sets created from ip_set_reference_statement_rules (\"<rule name>-ip-set\") and the keys of additional_ip_sets."
+    }
+    precondition {
+      condition     = var.rule_json == null || length(local.typed_rules_with_rule_json) == 0
+      error_message = "rule_json replaces the typed rule inputs; only ip_set_reference_statement_rules (for the IP sets it creates) may be set alongside it. Set: ${join(", ", local.typed_rules_with_rule_json)}."
     }
   }
 }

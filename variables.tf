@@ -1391,3 +1391,33 @@ variable "not_host_match_statement_rules" {
     pattern.
   DOC
 }
+
+variable "rule_json" {
+  type        = string
+  default     = null
+  description = <<-DOC
+    Raw JSON list of web ACL rules, in the shape the WAFv2 API uses for `WebACL.Rules`.
+    Give byte-match `SearchString` as plain text: the provider base64-encodes it.
+    When set, the typed `*_rules` inputs produce no rules and this list is the whole rule set.
+    `ip_set_reference_statement_rules` may still be set: it then only creates its IP sets.
+    Write `{{ip_set:<key>}}` where an IP set ARN is needed; `<key>` is `<rule name>-ip-set` for a set created from
+    `ip_set_reference_statement_rules`, or a key of `additional_ip_sets`.
+    The AWS provider does not detect drift on `rule_json`.
+  DOC
+
+  validation {
+    condition     = var.rule_json == null || (can(jsondecode(var.rule_json)) && can(regex("^\\s*\\[", var.rule_json)))
+    error_message = "rule_json must be a JSON list of rules."
+  }
+}
+
+variable "additional_ip_sets" {
+  type = map(object({
+    name               = optional(string)
+    description        = optional(string)
+    ip_address_version = optional(string, "IPV4")
+    addresses          = list(string)
+  }))
+  default     = {}
+  description = "Extra IP sets for `rule_json`, keyed by the `<key>` used in `{{ip_set:<key>}}`. `name` defaults to the key; it is not prefixed with the label context."
+}
