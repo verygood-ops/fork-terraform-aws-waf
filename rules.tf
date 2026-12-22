@@ -2464,10 +2464,157 @@ resource "aws_wafv2_web_acl" "default" {
     }
   }
 
+  # Native compound rules retain the provider's per-statement drift detection.
+  dynamic "rule" {
+    for_each = var.rule_json == null ? var.compound_block_rules : {}
+    content {
+      name     = rule.key
+      priority = rule.value.priority
+      visibility_config {
+        metric_name                = rule.value.visibility_config.metric_name
+        cloudwatch_metrics_enabled = rule.value.visibility_config.cloudwatch_metrics_enabled
+        sampled_requests_enabled   = rule.value.visibility_config.sampled_requests_enabled
+      }
+      action {
+        block {}
+      }
+      statement {
+        dynamic "or_statement" {
+          for_each = rule.value.any_uri[*]
+          iterator = any_uri
+          content {
+            dynamic "statement" {
+              for_each = any_uri.value.substrings
+              iterator = part
+              content {
+                byte_match_statement {
+                  positional_constraint = "CONTAINS"
+                  search_string         = part.value
+                  field_to_match {
+                    uri_path {}
+                  }
+                  dynamic "text_transformation" {
+                    for_each = any_uri.value.transforms
+                    iterator = step
+                    content {
+                      priority = step.key
+                      type     = step.value
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        dynamic "and_statement" {
+          for_each = rule.value.all_of[*]
+          iterator = group
+          content {
+            dynamic "statement" {
+              for_each = group.value.method[*]
+              iterator = method
+              content {
+                byte_match_statement {
+                  positional_constraint = "EXACTLY"
+                  search_string         = method.value
+                  field_to_match {
+                    method {}
+                  }
+                  text_transformation {
+                    priority = 0
+                    type     = "NONE"
+                  }
+                }
+              }
+            }
+            dynamic "statement" {
+              for_each = group.value.matches
+              iterator = term
+              content {
+                regex_match_statement {
+                  regex_string = term.value.pattern
+                  field_to_match {
+                    dynamic "method" {
+                      for_each = term.value.field == "method" ? [true] : []
+                      content {}
+                    }
+                    dynamic "uri_path" {
+                      for_each = term.value.field == "uri_path" ? [true] : []
+                      content {}
+                    }
+                    dynamic "single_header" {
+                      for_each = term.value.header[*]
+                      iterator = header
+                      content {
+                        name = header.value
+                      }
+                    }
+                  }
+                  dynamic "text_transformation" {
+                    for_each = term.value.transforms
+                    iterator = step
+                    content {
+                      priority = step.key
+                      type     = step.value
+                    }
+                  }
+                }
+              }
+            }
+
+            # A header-qualified exemption requires both the IP and the header match.
+            statement {
+              not_statement {
+                statement {
+                  dynamic "ip_set_reference_statement" {
+                    for_each = group.value.except_header == null ? [true] : []
+                    iterator = ip
+                    content {
+                      arn = local.rule_json_ip_set_arns[group.value.except_ip_set]
+                    }
+                  }
+                  dynamic "and_statement" {
+                    for_each = group.value.except_header[*]
+                    iterator = exception
+                    content {
+                      statement {
+                        ip_set_reference_statement {
+                          arn = local.rule_json_ip_set_arns[group.value.except_ip_set]
+                        }
+                      }
+                      statement {
+                        regex_match_statement {
+                          regex_string = exception.value.pattern
+                          field_to_match {
+                            single_header {
+                              name = exception.value.name
+                            }
+                          }
+                          dynamic "text_transformation" {
+                            for_each = exception.value.transforms
+                            iterator = step
+                            content {
+                              priority = step.key
+                              type     = step.value
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   lifecycle {
     precondition {
       condition     = var.rule_json == null || length(regexall("\\{\\{ip_set:", local.rule_json)) == 0
-      error_message = "rule_json references an IP set key this module does not manage. Valid keys: the IP sets created from ip_set_reference_statement_rules (\"<rule name>-ip-set\") and the keys of additional_ip_sets."
+      error_message = "rule_json references an IP set key this module does not manage. Valid keys: the IP sets created from ip_set_reference_statement_rules (\"<rule name>-ip-set\") and the keys of additional_ip_sets or external_ip_sets."
     }
     precondition {
       condition     = var.rule_json == null || length(local.typed_rules_with_rule_json) == 0

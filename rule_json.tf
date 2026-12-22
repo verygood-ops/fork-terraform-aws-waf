@@ -19,6 +19,7 @@ locals {
   rule_json_ip_set_arns = merge(
     { for k, s in aws_wafv2_ip_set.default : k => s.arn },
     { for k, s in aws_wafv2_ip_set.additional : k => s.arn },
+    { for k, s in aws_wafv2_ip_set.external : k => s.arn },
   )
 
   rule_json_parts = var.rule_json == null ? [] : split("{{ip_set:", var.rule_json)
@@ -40,6 +41,7 @@ locals {
   # is allowed: with rule_json it only creates IP sets.
   typed_rules_with_rule_json = var.rule_json == null ? [] : [
     for name, rules in {
+      compound_block_rules                        = var.compound_block_rules
       byte_match_statement_rules                  = var.byte_match_statement_rules
       geo_allowlist_statement_rules               = var.geo_allowlist_statement_rules
       geo_match_statement_rules                   = var.geo_match_statement_rules

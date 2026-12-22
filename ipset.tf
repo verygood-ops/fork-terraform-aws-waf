@@ -32,3 +32,22 @@ resource "aws_wafv2_ip_set" "default" {
 
   tags = module.this.tags
 }
+
+# Unlike additional_ip_sets, a feed owns the membership for the lifetime of these sets.
+resource "aws_wafv2_ip_set" "external" {
+  for_each = local.enabled ? var.external_ip_sets : {}
+
+  name               = each.key
+  description        = each.value.description
+  scope              = var.scope
+  ip_address_version = "IPV4"
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [addresses, tags]
+    precondition {
+      condition     = !contains(keys(var.additional_ip_sets), each.key) && !contains(keys(local.ip_sets), each.key)
+      error_message = "Use a unique IP set key across inline, additional and externally maintained sets."
+    }
+  }
+}
