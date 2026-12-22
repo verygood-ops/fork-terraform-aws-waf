@@ -40,6 +40,53 @@ run "typed_rules" {
   }
 }
 
+run "count_action" {
+  command = plan
+  variables {
+    compound_block_rules = {
+      routes = {
+        priority          = 1
+        action            = "count"
+        visibility_config = { metric_name = "routes" }
+        any_uri           = { substrings = ["/one", "/two"], transforms = ["URL_DECODE", "LOWERCASE"] }
+      }
+    }
+  }
+  assert {
+    condition = alltrue([
+      for r in aws_wafv2_web_acl.default[0].rule :
+      length(r.action[0].count) == 1 && length(r.action[0].block) == 0
+    ])
+    error_message = "Expected the rule to count, not block."
+  }
+}
+
+run "default_block_action" {
+  command = plan
+  assert {
+    condition = alltrue([
+      for r in aws_wafv2_web_acl.default[0].rule :
+      length(r.action[0].block) == 1 && length(r.action[0].count) == 0
+    ])
+    error_message = "Expected rules without an action to block."
+  }
+}
+
+run "reject_unknown_action" {
+  command = plan
+  variables {
+    compound_block_rules = {
+      invalid = {
+        priority          = 1
+        action            = "allow"
+        visibility_config = { metric_name = "invalid" }
+        any_uri           = { substrings = ["/one", "/two"], transforms = ["NONE"] }
+      }
+    }
+  }
+  expect_failures = [var.compound_block_rules]
+}
+
 run "reject_ambiguous_statements" {
   command = plan
   variables {

@@ -1,7 +1,8 @@
 variable "compound_block_rules" {
-  description = "Named native block rules. Match any URI substring or all regex terms with an IP exemption, optionally qualified by a header."
+  description = "Named native block rules. Match any URI substring or all regex terms with an IP exemption, optionally qualified by a header. Set action to count to observe a rule without blocking."
   type = map(object({
     priority = number
+    action   = optional(string, "block")
     visibility_config = object({
       metric_name                = string
       cloudwatch_metrics_enabled = optional(bool, true)
@@ -32,6 +33,7 @@ variable "compound_block_rules" {
   validation {
     condition = length(distinct([for r in var.compound_block_rules : r.priority])) == length(var.compound_block_rules) && alltrue([
       for r in var.compound_block_rules :
+      contains(["block", "count"], r.action) &&
       (r.any_uri != null) != (r.all_of != null) &&
       (r.any_uri == null ? true : length(distinct(r.any_uri.substrings)) >= 2 && length(r.any_uri.transforms) > 0) &&
       (r.all_of == null ? true : (
@@ -42,7 +44,7 @@ variable "compound_block_rules" {
         ])
       ))
     ])
-    error_message = "Use unique priorities and exactly one match type. Supply two distinct URI substrings or regex terms with a valid field and ordered transforms."
+    error_message = "Use unique priorities, an action of block or count, and exactly one match type. Supply two distinct URI substrings or regex terms with a valid field and ordered transforms."
   }
 }
 

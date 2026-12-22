@@ -85,6 +85,7 @@ description: |-
 usage: |-
   Use `compound_block_rules` for a native URI disjunction or an intersection of regex terms with
   an IP exemption. With `except_header`, both the IP and header must match to bypass the block.
+  Each rule blocks by default. Set `action = "count"` to observe matches without blocking.
   `external_ip_sets` is for adoption only. Import each IPv4 set by name before rollout and keep
   its feed in charge of addresses and tags. Keep keys distinct from inline and additional sets.
   See [the plan tests](tests/compound.tftest.hcl) for examples.
